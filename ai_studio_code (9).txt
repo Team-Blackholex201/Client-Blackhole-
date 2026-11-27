@@ -1,0 +1,1104 @@
+-- Blackholex201 Client Settings & HUD (Roblox Studio LocalScript)
+-- Place inside: StarterPlayer -> StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local StarterGui = game:GetService("StarterGui")
+local TextChatService = game:GetService("TextChatService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Remove old copy if re-running
+if PlayerGui:FindFirstChild("Blackholex201_UI") then
+	PlayerGui.Blackholex201_UI:Destroy()
+end
+
+-- Black & Cyan Theme
+local THEME = {
+	Bg = Color3.fromRGB(10, 12, 16),
+	Sidebar = Color3.fromRGB(15, 18, 24),
+	Card = Color3.fromRGB(20, 24, 32),
+	Cyan = Color3.fromRGB(0, 230, 255),
+	CyanDark = Color3.fromRGB(0, 130, 165),
+	Text = Color3.fromRGB(240, 245, 250),
+	SubText = Color3.fromRGB(145, 160, 175),
+	Off = Color3.fromRGB(45, 52, 65),
+	Danger = Color3.fromRGB(220, 65, 75),
+}
+
+-- All Module States
+local State = {
+	MenuOpen = false,
+	-- Visual
+	FullBright = false,
+	Brightness = Lighting.Brightness,
+	FOV = 70,
+	MaxZoom = 40,
+	HideFog = false,
+	VibrantColors = false,
+	LowGraphics = false,
+	HidePlayers = false,
+	SkyboxIndex = 1,
+	-- HUD
+	FPSCounter = true,
+	CPSCounter = false,
+	PingCounter = true,
+	Speedometer = false,
+	Coordinates = false,
+	SessionTimer = false,
+	ClockDisplay = false,
+	Keystrokes = false,
+	Crosshair = false,
+	CrosshairStyle = 1, -- 1 = Cross, 2 = Dot, 3 = Circle
+	-- Other
+	BetterChat = false,
+	MenuBlur = true,
+	HidePlayerList = false,
+	HideBackpack = false,
+	-- Keybinds
+	Keybinds = {
+		ToggleMenu = Enum.KeyCode.RightShift,
+		FullBright = Enum.KeyCode.F,
+		FPSCounter = Enum.KeyCode.B,
+		Keystrokes = Enum.KeyCode.K,
+		Crosshair = Enum.KeyCode.X,
+	},
+	ListeningForKey = nil,
+}
+
+local OriginalLighting = {
+	Brightness = Lighting.Brightness,
+	ClockTime = Lighting.ClockTime,
+	FogEnd = Lighting.FogEnd,
+	GlobalShadows = Lighting.GlobalShadows,
+	Ambient = Lighting.Ambient,
+	ColorShift_Top = Lighting.ColorShift_Top,
+}
+
+local function create(className, props, parent)
+	local inst = Instance.new(className)
+	for k, v in pairs(props or {}) do
+		inst[k] = v
+	end
+	if parent then
+		inst.Parent = parent
+	end
+	return inst
+end
+
+-- Root ScreenGui
+local ScreenGui = create("ScreenGui", {
+	Name = "Blackholex201_UI",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	IgnoreGuiInset = true,
+}, PlayerGui)
+
+-- Lighting Effects Managed by Client
+local Effects = {
+	Atmosphere = Lighting:FindFirstChild("Blackholex_Atmosphere") or create("Atmosphere", { Name = "Blackholex_Atmosphere" }, Lighting),
+	CC = Lighting:FindFirstChild("Blackholex_CC") or create("ColorCorrectionEffect", { Name = "Blackholex_CC" }, Lighting),
+	MenuBlur = Lighting:FindFirstChild("Blackholex_Blur") or create("BlurEffect", { Name = "Blackholex_Blur", Size = 0 }, Lighting),
+}
+
+--==================================================
+-- 1. USERNAME WATERMARK (BOTTOM LEFT)
+--==================================================
+local UserWatermark = create("Frame", {
+	Name = "UserWatermark",
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 16, 1, -16),
+	Size = UDim2.new(0, 220, 0, 34),
+	BackgroundColor3 = THEME.Bg,
+	BackgroundTransparency = 0.15,
+}, ScreenGui)
+create("UICorner", { CornerRadius = UDim.new(0, 8) }, UserWatermark)
+create("UIStroke", { Color = THEME.Cyan, Thickness = 1.2, Transparency = 0.3 }, UserWatermark)
+create("TextLabel", {
+	Size = UDim2.new(1, -16, 1, 0),
+	Position = UDim2.new(0, 10, 0, 0),
+	BackgroundTransparency = 1,
+	Text = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")",
+	TextColor3 = THEME.Text,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 13,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+}, UserWatermark)
+
+--==================================================
+-- 2. HUD WIDGETS (TOP RIGHT) & KEYSTROKES & CROSSHAIR
+--==================================================
+local HudContainer = create("Frame", {
+	Name = "HudContainer",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -16, 0, 16),
+	Size = UDim2.new(0, 210, 0, 320),
+	BackgroundTransparency = 1,
+}, ScreenGui)
+create("UIListLayout", {
+	Padding = UDim.new(0, 6),
+	HorizontalAlignment = Enum.HorizontalAlignment.Right,
+}, HudContainer)
+
+local HUD = {}
+local function makeHudPill(key, initialText, width)
+	local pill = create("Frame", {
+		Name = key,
+		Size = UDim2.new(0, width or 140, 0, 28),
+		BackgroundColor3 = THEME.Bg,
+		BackgroundTransparency = 0.15,
+	}, HudContainer)
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, pill)
+	create("UIStroke", { Color = THEME.Cyan, Thickness = 1.1, Transparency = 0.35 }, pill)
+	local lbl = create("TextLabel", {
+		Size = UDim2.new(1, -10, 1, 0),
+		Position = UDim2.new(0, 5, 0, 0),
+		BackgroundTransparency = 1,
+		Text = initialText,
+		TextColor3 = THEME.Cyan,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+	}, pill)
+	HUD[key] = { Frame = pill, Label = lbl }
+	return pill
+end
+
+makeHudPill("FPS", "FPS: 60", 135).Visible = State.FPSCounter
+makeHudPill("Ping", "Ping: 0 ms", 135).Visible = State.PingCounter
+makeHudPill("CPS", "CPS: 0", 135).Visible = State.CPSCounter
+makeHudPill("Speed", "Speed: 0.0 s/s", 145).Visible = State.Speedometer
+makeHudPill("Coords", "XYZ: 0, 0, 0", 185).Visible = State.Coordinates
+makeHudPill("Timer", "Time: 00:00", 135).Visible = State.SessionTimer
+makeHudPill("Clock", "Clock: 12:00", 135).Visible = State.ClockDisplay
+
+-- Keystrokes Widget (Bottom Right)
+local KeystrokesFrame = create("Frame", {
+	Name = "Keystrokes",
+	AnchorPoint = Vector2.new(1, 1),
+	Position = UDim2.new(1, -16, 1, -16),
+	Size = UDim2.new(0, 138, 0, 126),
+	BackgroundTransparency = 1,
+	Visible = State.Keystrokes,
+}, ScreenGui)
+
+local KeystrokeBoxes = {}
+local function makeKeyBox(keyCode, text, pos, size)
+	local box = create("Frame", {
+		Position = pos,
+		Size = size,
+		BackgroundColor3 = THEME.Bg,
+		BackgroundTransparency = 0.2,
+	}, KeystrokesFrame)
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }, box)
+	local stroke = create("UIStroke", { Color = THEME.Cyan, Thickness = 1.2, Transparency = 0.4 }, box)
+	local lbl = create("TextLabel", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = text,
+		TextColor3 = THEME.Text,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+	}, box)
+	KeystrokeBoxes[keyCode] = { Box = box, Stroke = stroke, Label = lbl }
+end
+
+makeKeyBox(Enum.KeyCode.W, "W", UDim2.new(0, 48, 0, 0), UDim2.new(0, 42, 0, 40))
+makeKeyBox(Enum.KeyCode.A, "A", UDim2.new(0, 0, 0, 44), UDim2.new(0, 42, 0, 40))
+makeKeyBox(Enum.KeyCode.S, "S", UDim2.new(0, 48, 0, 44), UDim2.new(0, 42, 0, 40))
+makeKeyBox(Enum.KeyCode.D, "D", UDim2.new(0, 96, 0, 44), UDim2.new(0, 42, 0, 40))
+makeKeyBox(Enum.KeyCode.Space, "SPACE", UDim2.new(0, 0, 0, 88), UDim2.new(0, 138, 0, 34))
+
+-- Custom Crosshair (Center Screen)
+local CrosshairFrame = create("Frame", {
+	Name = "CustomCrosshair",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0),
+	Size = UDim2.new(0, 20, 0, 20),
+	BackgroundTransparency = 1,
+	Visible = State.Crosshair,
+}, ScreenGui)
+
+local function rebuildCrosshair()
+	for _, c in ipairs(CrosshairFrame:GetChildren()) do
+		c:Destroy()
+	end
+	if State.CrosshairStyle == 1 then
+		-- Cross
+		create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 14, 0, 2), BackgroundColor3 = THEME.Cyan, BorderSizePixel = 0 }, CrosshairFrame)
+		create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 2, 0, 14), BackgroundColor3 = THEME.Cyan, BorderSizePixel = 0 }, CrosshairFrame)
+	elseif State.CrosshairStyle == 2 then
+		-- Dot
+		local dot = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 6, 0, 6), BackgroundColor3 = THEME.Cyan, BorderSizePixel = 0 }, CrosshairFrame)
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+	else
+		-- Circle
+		local ring = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 14, 0, 14), BackgroundTransparency = 1 }, CrosshairFrame)
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }, ring)
+		create("UIStroke", { Color = THEME.Cyan, Thickness = 1.8 }, ring)
+	end
+end
+rebuildCrosshair()
+
+--==================================================
+-- 3. LOGO HELPER & MOBILE TOGGLE BUTTON
+--==================================================
+local function createLogoIcon(parent, sizeScale)
+	local container = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(sizeScale, 0, sizeScale, 0),
+		BackgroundTransparency = 1,
+	}, parent)
+
+	local ring = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0.75, 0, 0.75, 0),
+		BackgroundTransparency = 1,
+	}, container)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, ring)
+	create("UIStroke", { Color = THEME.Cyan, Thickness = 2.4 }, ring)
+
+	local slash = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0.95, 0, 0, 3),
+		Rotation = -45,
+		BackgroundColor3 = THEME.Cyan,
+		BorderSizePixel = 0,
+	}, container)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, slash)
+end
+
+local ToggleBtn = create("TextButton", {
+	Name = "MobileToggle",
+	Position = UDim2.new(0, 18, 0.5, -28),
+	Size = UDim2.new(0, 56, 0, 56),
+	BackgroundColor3 = THEME.Bg,
+	Text = "",
+	AutoButtonColor = false,
+}, ScreenGui)
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, ToggleBtn)
+local ToggleStroke = create("UIStroke", { Color = THEME.Cyan, Thickness = 2 }, ToggleBtn)
+createLogoIcon(ToggleBtn, 0.7)
+
+--==================================================
+-- 4. MAIN ANIMATED MENU ("Blackholex201")
+--==================================================
+local MainFrame = create("Frame", {
+	Name = "MainFrame",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0),
+	Size = UDim2.new(0, 580, 0, 390),
+	BackgroundColor3 = THEME.Bg,
+	ClipsDescendants = true,
+	Visible = false,
+}, ScreenGui)
+create("UICorner", { CornerRadius = UDim.new(0, 12) }, MainFrame)
+create("UIStroke", { Color = THEME.Cyan, Thickness = 1.5, Transparency = 0.2 }, MainFrame)
+local MainScale = create("UIScale", { Scale = 0.85 }, MainFrame)
+
+local Header = create("Frame", {
+	Size = UDim2.new(1, 0, 0, 48),
+	BackgroundColor3 = THEME.Sidebar,
+	BorderSizePixel = 0,
+}, MainFrame)
+
+local HeaderLogo = create("Frame", {
+	Position = UDim2.new(0, 12, 0.5, -15),
+	Size = UDim2.new(0, 30, 0, 30),
+	BackgroundTransparency = 1,
+}, Header)
+createLogoIcon(HeaderLogo, 1)
+
+create("TextLabel", {
+	Position = UDim2.new(0, 50, 0, 0),
+	Size = UDim2.new(0, 240, 1, 0),
+	BackgroundTransparency = 1,
+	Text = "Blackholex201",
+	TextColor3 = THEME.Text,
+	Font = Enum.Font.GothamBold,
+	TextSize = 18,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, Header)
+
+local CloseBtn = create("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -12, 0.5, 0),
+	Size = UDim2.new(0, 28, 0, 28),
+	BackgroundColor3 = THEME.Card,
+	Text = "X",
+	TextColor3 = THEME.Cyan,
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+}, Header)
+create("UICorner", { CornerRadius = UDim.new(0, 6) }, CloseBtn)
+
+create("Frame", {
+	Position = UDim2.new(0, 0, 0, 48),
+	Size = UDim2.new(1, 0, 0, 1),
+	BackgroundColor3 = THEME.Cyan,
+	BackgroundTransparency = 0.6,
+	BorderSizePixel = 0,
+}, MainFrame)
+
+local Sidebar = create("Frame", {
+	Position = UDim2.new(0, 0, 0, 49),
+	Size = UDim2.new(0, 138, 1, -49),
+	BackgroundColor3 = THEME.Sidebar,
+	BorderSizePixel = 0,
+}, MainFrame)
+create("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, Sidebar)
+create("UIListLayout", { Padding = UDim.new(0, 8) }, Sidebar)
+
+local ContentArea = create("Frame", {
+	Position = UDim2.new(0, 138, 0, 49),
+	Size = UDim2.new(1, -138, 1, -49),
+	BackgroundTransparency = 1,
+}, MainFrame)
+
+local function setMenuVisible(open)
+	State.MenuOpen = open
+	if open then
+		MainFrame.Visible = true
+		MainScale.Scale = 0.85
+		MainFrame.BackgroundTransparency = 0.4
+		TweenService:Create(MainScale, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		TweenService:Create(MainFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0 }):Play()
+		TweenService:Create(ToggleStroke, TweenInfo.new(0.2), { Thickness = 3 }):Play()
+		TweenService:Create(Effects.MenuBlur, TweenInfo.new(0.2), { Size = State.MenuBlur and 12 or 0 }):Play()
+	else
+		local t1 = TweenService:Create(MainScale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.85 })
+		local t2 = TweenService:Create(MainFrame, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 })
+		TweenService:Create(ToggleStroke, TweenInfo.new(0.2), { Thickness = 2 }):Play()
+		TweenService:Create(Effects.MenuBlur, TweenInfo.new(0.18), { Size = 0 }):Play()
+		t1:Play()
+		t2:Play()
+		t1.Completed:Connect(function()
+			if not State.MenuOpen then
+				MainFrame.Visible = false
+			end
+		end)
+	end
+end
+
+CloseBtn.MouseButton1Click:Connect(function()
+	setMenuVisible(false)
+end)
+
+-- Draggable + Tap Mobile Toggle Button
+do
+	local dragging, dragStart, startPos, moved = false, nil, nil, false
+	ToggleBtn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = ToggleBtn.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 6 then
+				moved = true
+			end
+			ToggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if dragging and not moved then
+				setMenuVisible(not State.MenuOpen)
+			end
+			dragging = false
+		end
+	end)
+end
+
+--==================================================
+-- 5. UI BUILDERS (TABS, TOGGLES, SLIDERS, BUTTONS)
+--==================================================
+local Tabs, TabButtons = {}, {}
+local ToggleSetters = {}
+
+local function createTab(name)
+	local btn = create("TextButton", {
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = THEME.Card,
+		Text = name,
+		TextColor3 = THEME.SubText,
+		Font = Enum.Font.GothamSemibold,
+		TextSize = 14,
+	}, Sidebar)
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, btn)
+
+	local page = create("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = THEME.Cyan,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Visible = false,
+	}, ContentArea)
+	create("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 14) }, page)
+	create("UIListLayout", { Padding = UDim.new(0, 9) }, page)
+
+	Tabs[name] = page
+	TabButtons[name] = btn
+
+	btn.MouseButton1Click:Connect(function()
+		for tabName, p in pairs(Tabs) do
+			p.Visible = (tabName == name)
+			TabButtons[tabName].BackgroundColor3 = (tabName == name) and THEME.CyanDark or THEME.Card
+			TabButtons[tabName].TextColor3 = (tabName == name) and THEME.Text or THEME.SubText
+		end
+	end)
+	return page
+end
+
+local function addSectionHeader(parent, text)
+	create("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 22),
+		BackgroundTransparency = 1,
+		Text = string.upper(text),
+		TextColor3 = THEME.Cyan,
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, parent)
+end
+
+local function addToggle(parent, id, title, desc, defaultVal, callback)
+	local card = create("Frame", {
+		Size = UDim2.new(1, 0, 0, 52),
+		BackgroundColor3 = THEME.Card,
+	}, parent)
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, card)
+
+	create("TextLabel", {
+		Position = UDim2.new(0, 12, 0, 6),
+		Size = UDim2.new(1, -76, 0, 20),
+		BackgroundTransparency = 1,
+		Text = title,
+		TextColor3 = THEME.Text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 14,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, card)
+
+	create("TextLabel", {
+		Position = UDim2.new(0, 12, 0, 26),
+		Size = UDim2.new(1, -76, 0, 18),
+		BackgroundTransparency = 1,
+		Text = desc,
+		TextColor3 = THEME.SubText,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, card)
+
+	local switch = create("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.new(0, 46, 0, 24),
+		BackgroundColor3 = defaultVal and THEME.Cyan or THEME.Off,
+		Text = "",
+		AutoButtonColor = false,
+	}, card)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, switch)
+
+	local knob = create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = defaultVal and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+		Size = UDim2.new(0, 18, 0, 18),
+		BackgroundColor3 = THEME.Text,
+	}, switch)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+
+	local enabled = defaultVal
+	local function setVal(v, silent)
+		enabled = v
+		TweenService:Create(switch, TweenInfo.new(0.15), { BackgroundColor3 = enabled and THEME.Cyan or THEME.Off }):Play()
+		TweenService:Create(knob, TweenInfo.new(0.15), { Position = enabled and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0) }):Play()
+		if not silent then
+			callback(enabled)
+		end
+	end
+
+	switch.MouseButton1Click:Connect(function()
+		setVal(not enabled, false)
+	end)
+
+	if id then
+		ToggleSetters[id] = setVal
+	end
+	return setVal
+end
+
+local function addSlider(parent, title, minVal, maxVal, defaultVal, callback)
+	local card = create("Frame", {
+		Size = UDim2.new(1, 0, 0, 60),
+		BackgroundColor3 = THEME.Card,
+	}, parent)
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, card)
+
+	local valLabel = create("TextLabel", {
+		Position = UDim2.new(0, 12, 0, 6),
+		Size = UDim2.new(1, -24, 0, 20),
+		BackgroundTransparency = 1,
+		Text = title .. ": " .. tostring(defaultVal),
+		TextColor3 = THEME.Text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, card)
+
+	local track = create("Frame", {
+		Position = UDim2.new(0, 12, 0, 35),
+		Size = UDim2.new(1, -24, 0, 8),
+		BackgroundColor3 = THEME.Off,
+	}, card)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
+
+	local initialPct = math.clamp((defaultVal - minVal) / (maxVal - minVal), 0, 1)
+	local fill = create("Frame", {
+		Size = UDim2.new(initialPct, 0, 1, 0),
+		BackgroundColor3 = THEME.Cyan,
+	}, track)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
+
+	local dragging = false
+	local function updateFromX(inputX)
+		local absPos = track.AbsolutePosition.X
+		local absSize = track.AbsoluteSize.X
+		if absSize <= 0 then return end
+		local pct = math.clamp((inputX - absPos) / absSize, 0, 1)
+		local value = math.floor((minVal + (maxVal - minVal) * pct) * 10 + 0.5) / 10
+		fill.Size = UDim2.new(pct, 0, 1, 0)
+		valLabel.Text = title .. ": " .. tostring(value)
+		callback(value)
+	end
+
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			updateFromX(input.Position.X)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			updateFromX(input.Position.X)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+local function addActionButton(parent, title, btnText, btnColor, callback)
+	local card = create("Frame", {
+		Size = UDim2.new(1, 0, 0, 44),
+		BackgroundColor3 = THEME.Card,
+	}, parent)
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, card)
+
+	create("TextLabel", {
+		Position = UDim2.new(0, 12, 0, 0),
+		Size = UDim2.new(1, -118, 1, 0),
+		BackgroundTransparency = 1,
+		Text = title,
+		TextColor3 = THEME.Text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, card)
+
+	local btn = create("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.new(0, 96, 0, 28),
+		BackgroundColor3 = btnColor or THEME.CyanDark,
+		Text = btnText,
+		TextColor3 = THEME.Text,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+	}, card)
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
+
+	btn.MouseButton1Click:Connect(callback)
+end
+
+--==================================================
+-- 6. SKYBOX / ATMOSPHERE PRESETS (15 STYLES)
+--==================================================
+local SkyStyles = {
+	{ Name = "1. Default", Reset = true },
+	{ Name = "2. Cyber Cyan", Clock = 0, Ambient = Color3.fromRGB(0, 60, 80), Top = Color3.fromRGB(0, 200, 255), Fog = Color3.fromRGB(10, 35, 45), Haze = 2, Tint = Color3.fromRGB(210, 250, 255) },
+	{ Name = "3. Blood Moon", Clock = 22, Ambient = Color3.fromRGB(80, 10, 15), Top = Color3.fromRGB(200, 20, 30), Fog = Color3.fromRGB(50, 10, 15), Haze = 3, Tint = Color3.fromRGB(255, 190, 190) },
+	{ Name = "4. Sunset Gold", Clock = 18.2, Ambient = Color3.fromRGB(110, 65, 30), Top = Color3.fromRGB(255, 150, 50), Fog = Color3.fromRGB(255, 140, 80), Haze = 4, Tint = Color3.fromRGB(255, 235, 200) },
+	{ Name = "5. Midnight Void", Clock = 0, Ambient = Color3.fromRGB(15, 15, 25), Top = Color3.fromRGB(10, 10, 20), Fog = Color3.fromRGB(5, 5, 10), Haze = 1, Tint = Color3.fromRGB(200, 205, 230) },
+	{ Name = "6. Arctic Dawn", Clock = 7, Ambient = Color3.fromRGB(140, 180, 210), Top = Color3.fromRGB(200, 235, 255), Fog = Color3.fromRGB(210, 235, 250), Haze = 3, Tint = Color3.fromRGB(230, 245, 255) },
+	{ Name = "7. Neon Purple", Clock = 21, Ambient = Color3.fromRGB(65, 20, 100), Top = Color3.fromRGB(160, 50, 255), Fog = Color3.fromRGB(50, 15, 80), Haze = 2.5, Tint = Color3.fromRGB(235, 205, 255) },
+	{ Name = "8. Emerald Mist", Clock = 15, Ambient = Color3.fromRGB(25, 90, 55), Top = Color3.fromRGB(60, 220, 130), Fog = Color3.fromRGB(30, 100, 65), Haze = 5, Tint = Color3.fromRGB(210, 255, 225) },
+	{ Name = "9. Sakura Pink", Clock = 17.5, Ambient = Color3.fromRGB(130, 75, 100), Top = Color3.fromRGB(255, 160, 200), Fog = Color3.fromRGB(255, 190, 220), Haze = 3.5, Tint = Color3.fromRGB(255, 225, 240) },
+	{ Name = "10. Stormy Gray", Clock = 13, Ambient = Color3.fromRGB(65, 70, 75), Top = Color3.fromRGB(90, 95, 105), Fog = Color3.fromRGB(80, 85, 95), Haze = 6, Tint = Color3.fromRGB(215, 220, 225) },
+	{ Name = "11. Deep Ocean", Clock = 20, Ambient = Color3.fromRGB(10, 45, 95), Top = Color3.fromRGB(20, 110, 210), Fog = Color3.fromRGB(15, 55, 115), Haze = 4, Tint = Color3.fromRGB(190, 225, 255) },
+	{ Name = "12. Volcanic Ash", Clock = 19, Ambient = Color3.fromRGB(90, 35, 15), Top = Color3.fromRGB(230, 90, 20), Fog = Color3.fromRGB(60, 25, 15), Haze = 5, Tint = Color3.fromRGB(255, 205, 175) },
+	{ Name = "13. Vaporwave", Clock = 18.5, Ambient = Color3.fromRGB(90, 30, 110), Top = Color3.fromRGB(0, 220, 255), Fog = Color3.fromRGB(255, 100, 180), Haze = 3, Tint = Color3.fromRGB(245, 215, 255) },
+	{ Name = "14. Golden Hour", Clock = 16.8, Ambient = Color3.fromRGB(130, 105, 50), Top = Color3.fromRGB(255, 215, 100), Fog = Color3.fromRGB(255, 210, 130), Haze = 2.5, Tint = Color3.fromRGB(255, 245, 215) },
+	{ Name = "15. Solar Eclipse", Clock = 12, Ambient = Color3.fromRGB(25, 25, 35), Top = Color3.fromRGB(255, 190, 80), Fog = Color3.fromRGB(20, 20, 30), Haze = 2, Tint = Color3.fromRGB(220, 215, 200) },
+}
+
+local function applySkyboxStyle(index)
+	State.SkyboxIndex = index
+	local style = SkyStyles[index]
+	if not style then return end
+	if style.Reset then
+		Lighting.ClockTime = OriginalLighting.ClockTime
+		Lighting.Ambient = OriginalLighting.Ambient
+		Lighting.ColorShift_Top = OriginalLighting.ColorShift_Top
+		Effects.Atmosphere.Haze = 0
+		Effects.Atmosphere.Color = Color3.fromRGB(200, 200, 200)
+		Effects.CC.TintColor = Color3.fromRGB(255, 255, 255)
+	else
+		Lighting.ClockTime = style.Clock
+		Lighting.Ambient = style.Ambient
+		Lighting.ColorShift_Top = style.Top
+		Effects.Atmosphere.Color = style.Fog
+		Effects.Atmosphere.Haze = State.HideFog and 0 or style.Haze
+		Effects.CC.TintColor = style.Tint
+	end
+end
+
+local function updatePlayerVisibility()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			for _, obj in ipairs(plr.Character:GetDescendants()) do
+				if obj:IsA("BasePart") or obj:IsA("Decal") then
+					obj.LocalTransparencyModifier = State.HidePlayers and 1 or 0
+				end
+			end
+		end
+	end
+end
+
+--==================================================
+-- 7. POPULATE TABS (VISUAL, HUD, OTHER)
+--==================================================
+local VisualPage = createTab("Visual")
+local HudPage = createTab("HUD")
+local OtherPage = createTab("Other")
+
+VisualPage.Visible = true
+TabButtons["Visual"].BackgroundColor3 = THEME.CyanDark
+TabButtons["Visual"].TextColor3 = THEME.Text
+
+-- [VISUAL TAB]
+addSectionHeader(VisualPage, "Lighting & World")
+
+addToggle(VisualPage, "FullBright", "FullBright", "Brightens dark areas and removes shadows", State.FullBright, function(on)
+	State.FullBright = on
+	if on then
+		Lighting.Brightness = 3
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 100000
+		Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+	else
+		Lighting.Brightness = State.Brightness
+		Lighting.GlobalShadows = State.LowGraphics and false or OriginalLighting.GlobalShadows
+		Lighting.FogEnd = State.HideFog and 100000 or OriginalLighting.FogEnd
+		Lighting.Ambient = OriginalLighting.Ambient
+	end
+end)
+
+addSlider(VisualPage, "Custom Brightness", 0, 10, math.floor(Lighting.Brightness * 10) / 10, function(val)
+	State.Brightness = val
+	Lighting.Brightness = val
+end)
+
+addToggle(VisualPage, "HideFog", "Clear View (No Fog)", "Removes distance fog and atmosphere haze", State.HideFog, function(on)
+	State.HideFog = on
+	Lighting.FogEnd = on and 100000 or OriginalLighting.FogEnd
+	Effects.Atmosphere.Haze = on and 0 or (SkyStyles[State.SkyboxIndex].Haze or 0)
+	Effects.Atmosphere.Density = on and 0 or 0.3
+end)
+
+addToggle(VisualPage, "VibrantColors", "Vibrant Colors", "Boosts color saturation and contrast", State.VibrantColors, function(on)
+	State.VibrantColors = on
+	Effects.CC.Saturation = on and 0.35 or 0
+	Effects.CC.Contrast = on and 0.15 or 0
+end)
+
+addToggle(VisualPage, "LowGraphics", "FPS Booster (Low Graphics)", "Disables heavy lighting shadows for smoother FPS", State.LowGraphics, function(on)
+	State.LowGraphics = on
+	Lighting.GlobalShadows = (not on) and (not State.FullBright) and OriginalLighting.GlobalShadows or false
+	for _, eff in ipairs(Lighting:GetChildren()) do
+		if eff:IsA("BloomEffect") or eff:IsA("SunRaysEffect") or eff:IsA("DepthOfFieldEffect") then
+			eff.Enabled = not on
+		end
+	end
+end)
+
+-- Skybox Selector Card
+do
+	local skyCard = create("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = THEME.Card }, VisualPage)
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, skyCard)
+	local skyLabel = create("TextLabel", {
+		Position = UDim2.new(0, 12, 0, 0),
+		Size = UDim2.new(1, -100, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "Skybox: " .. SkyStyles[1].Name,
+		TextColor3 = THEME.Text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, skyCard)
+	local prevBtn = create("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -50, 0.5, 0),
+		Size = UDim2.new(0, 32, 0, 28),
+		BackgroundColor3 = THEME.Off,
+		Text = "<",
+		TextColor3 = THEME.Cyan,
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+	}, skyCard)
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }, prevBtn)
+	local nextBtn = create("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.new(0, 32, 0, 28),
+		BackgroundColor3 = THEME.Off,
+		Text = ">",
+		TextColor3 = THEME.Cyan,
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+	}, skyCard)
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }, nextBtn)
+
+	prevBtn.MouseButton1Click:Connect(function()
+		local idx = State.SkyboxIndex - 1
+		if idx < 1 then idx = #SkyStyles end
+		applySkyboxStyle(idx)
+		skyLabel.Text = "Skybox: " .. SkyStyles[idx].Name
+	end)
+	nextBtn.MouseButton1Click:Connect(function()
+		local idx = State.SkyboxIndex + 1
+		if idx > #SkyStyles then idx = 1 end
+		applySkyboxStyle(idx)
+		skyLabel.Text = "Skybox: " .. SkyStyles[idx].Name
+	end)
+end
+
+addSectionHeader(VisualPage, "Camera & Visibility")
+
+addSlider(VisualPage, "Field of View (FOV)", 70, 120, State.FOV, function(val)
+	State.FOV = val
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera.FieldOfView = val
+	end
+end)
+
+addSlider(VisualPage, "Max Camera Zoom", 12, 120, State.MaxZoom, function(val)
+	State.MaxZoom = val
+	LocalPlayer.CameraMaxZoomDistance = val
+end)
+
+addToggle(VisualPage, "HidePlayers", "Hide Other Players", "Locally hides other players for solo practice", State.HidePlayers, function(on)
+	State.HidePlayers = on
+	updatePlayerVisibility()
+end)
+
+-- [HUD TAB]
+addSectionHeader(HudPage, "Performance & Stats")
+
+addToggle(HudPage, "FPSCounter", "FPS Counter", "Shows your current frames per second", State.FPSCounter, function(on)
+	State.FPSCounter = on
+	HUD.FPS.Frame.Visible = on
+end)
+
+addToggle(HudPage, "PingCounter", "Ping Display", "Shows your network latency in milliseconds", State.PingCounter, function(on)
+	State.PingCounter = on
+	HUD.Ping.Frame.Visible = on
+end)
+
+addToggle(HudPage, "CPSCounter", "CPS Counter", "Tracks clicks or taps per second", State.CPSCounter, function(on)
+	State.CPSCounter = on
+	HUD.CPS.Frame.Visible = on
+end)
+
+addToggle(HudPage, "Speedometer", "Speedometer", "Displays movement speed in studs per second", State.Speedometer, function(on)
+	State.Speedometer = on
+	HUD.Speed.Frame.Visible = on
+end)
+
+addSectionHeader(HudPage, "Position & Time")
+
+addToggle(HudPage, "Coordinates", "Coordinates (X, Y, Z)", "Displays your character's current coordinates", State.Coordinates, function(on)
+	State.Coordinates = on
+	HUD.Coords.Frame.Visible = on
+end)
+
+addToggle(HudPage, "SessionTimer", "Session Timer", "Shows how long you have been in the session", State.SessionTimer, function(on)
+	State.SessionTimer = on
+	HUD.Timer.Frame.Visible = on
+end)
+
+addToggle(HudPage, "ClockDisplay", "Real-Time Clock", "Displays your local clock time on screen", State.ClockDisplay, function(on)
+	State.ClockDisplay = on
+	HUD.Clock.Frame.Visible = on
+end)
+
+addSectionHeader(HudPage, "Input & Aim Visuals")
+
+addToggle(HudPage, "Keystrokes", "Keystrokes Overlay", "Shows WASD & Space key presses on screen", State.Keystrokes, function(on)
+	State.Keystrokes = on
+	KeystrokesFrame.Visible = on
+end)
+
+addToggle(HudPage, "Crosshair", "Custom Crosshair", "Displays a clean cyan center crosshair", State.Crosshair, function(on)
+	State.Crosshair = on
+	CrosshairFrame.Visible = on
+end)
+
+addActionButton(HudPage, "Crosshair Style (Cross / Dot / Circle)", "Cycle Style", THEME.CyanDark, function()
+	State.CrosshairStyle = (State.CrosshairStyle % 3) + 1
+	rebuildCrosshair()
+end)
+
+-- [OTHER TAB]
+addSectionHeader(OtherPage, "Interface & Chat")
+
+addToggle(OtherPage, "BetterChat", "Better Chat Theme", "Applies black & cyan theme to TextChatService", State.BetterChat, function(on)
+	State.BetterChat = on
+	pcall(function()
+		local winConfig = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+		local inputConfig = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+		if winConfig then
+			winConfig.BackgroundColor3 = on and THEME.Bg or Color3.fromRGB(25, 27, 29)
+			winConfig.BackgroundTransparency = on and 0.25 or 0.3
+			winConfig.TextColor3 = on and THEME.Cyan or Color3.fromRGB(255, 255, 255)
+		end
+		if inputConfig then
+			inputConfig.BackgroundColor3 = on and THEME.Card or Color3.fromRGB(25, 27, 29)
+			inputConfig.TextColor3 = on and THEME.Text or Color3.fromRGB(255, 255, 255)
+		end
+	end)
+end)
+
+addToggle(OtherPage, "MenuBlur", "Menu Background Blur", "Blurs the background when the menu is open", State.MenuBlur, function(on)
+	State.MenuBlur = on
+	if State.MenuOpen then
+		TweenService:Create(Effects.MenuBlur, TweenInfo.new(0.2), { Size = on and 12 or 0 }):Play()
+	end
+end)
+
+addToggle(OtherPage, "HidePlayerList", "Hide Leaderboard", "Hides the top-right Roblox player list", State.HidePlayerList, function(on)
+	State.HidePlayerList = on
+	pcall(function()
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not on)
+	end)
+end)
+
+addToggle(OtherPage, "HideBackpack", "Hide Backpack Bar", "Hides the bottom Roblox hotbar/backpack", State.HideBackpack, function(on)
+	State.HideBackpack = on
+	pcall(function()
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, not on)
+	end)
+end)
+
+addSectionHeader(OtherPage, "Keybinds")
+
+local function addKeybindRow(label, keyName)
+	local card = create("Frame", { Size = UDim2.new(1, 0, 0, 42), BackgroundColor3 = THEME.Card }, OtherPage)
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, card)
+	create("TextLabel", {
+		Position = UDim2.new(0, 12, 0, 0),
+		Size = UDim2.new(1, -110, 1, 0),
+		BackgroundTransparency = 1,
+		Text = label,
+		TextColor3 = THEME.Text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, card)
+	local btn = create("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.new(0, 90, 0, 26),
+		BackgroundColor3 = THEME.Off,
+		Text = State.Keybinds[keyName].Name,
+		TextColor3 = THEME.Cyan,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+	}, card)
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
+	btn.MouseButton1Click:Connect(function()
+		State.ListeningForKey = { Name = keyName, Button = btn }
+		btn.Text = "Press Key..."
+	end)
+end
+
+addKeybindRow("Toggle Menu", "ToggleMenu")
+addKeybindRow("Toggle FullBright", "FullBright")
+addKeybindRow("Toggle FPS Counter", "FPSCounter")
+addKeybindRow("Toggle Keystrokes", "Keystrokes")
+addKeybindRow("Toggle Crosshair", "Crosshair")
+
+addSectionHeader(OtherPage, "Utilities")
+
+addActionButton(OtherPage, "Quick Respawn Character", "Reset", THEME.Danger, function()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.Health = 0
+	end
+end)
+
+addActionButton(OtherPage, "Reset All Visual & HUD Toggles", "Reset All", THEME.Off, function()
+	for _, setter in pairs(ToggleSetters) do
+		setter(false, false)
+	end
+	ToggleSetters.FPSCounter(true, false)
+	ToggleSetters.PingCounter(true, false)
+	ToggleSetters.MenuBlur(true, false)
+	applySkyboxStyle(1)
+end)
+
+--==================================================
+-- 8. RUNTIME UPDATES (FPS, PING, CPS, SPEED, KEYBINDS)
+--==================================================
+local clickTimes = {}
+local frameCount = 0
+local lastFpsClock = os.clock()
+local sessionStart = os.clock()
+local lastHudTick = 0
+
+local function updateKeystrokeColor(keyCode, active)
+	local item = KeystrokeBoxes[keyCode]
+	if item then
+		item.Box.BackgroundColor3 = active and THEME.CyanDark or THEME.Bg
+		item.Stroke.Transparency = active and 0 or 0.4
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if State.ListeningForKey and input.UserInputType == Enum.UserInputType.Keyboard then
+		local info = State.ListeningForKey
+		State.Keybinds[info.Name] = input.KeyCode
+		info.Button.Text = input.KeyCode.Name
+		State.ListeningForKey = nil
+		return
+	end
+
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		table.insert(clickTimes, os.clock())
+	end
+
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		updateKeystrokeColor(input.KeyCode, true)
+	end
+
+	if gameProcessed then return end
+
+	if input.KeyCode == State.Keybinds.ToggleMenu then
+		setMenuVisible(not State.MenuOpen)
+	elseif input.KeyCode == State.Keybinds.FullBright and ToggleSetters.FullBright then
+		ToggleSetters.FullBright(not State.FullBright, false)
+	elseif input.KeyCode == State.Keybinds.FPSCounter and ToggleSetters.FPSCounter then
+		ToggleSetters.FPSCounter(not State.FPSCounter, false)
+	elseif input.KeyCode == State.Keybinds.Keystrokes and ToggleSetters.Keystrokes then
+		ToggleSetters.Keystrokes(not State.Keystrokes, false)
+	elseif input.KeyCode == State.Keybinds.Crosshair and ToggleSetters.Crosshair then
+		ToggleSetters.Crosshair(not State.Crosshair, false)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		updateKeystrokeColor(input.KeyCode, false)
+	end
+end)
+
+-- Keep HidePlayers applied when new characters spawn
+Players.PlayerAdded:Connect(function(plr)
+	plr.CharacterAdded:Connect(function()
+		task.wait(0.3)
+		if State.HidePlayers then
+			updatePlayerVisibility()
+		end
+	end)
+end)
+
+RunService.RenderStepped:Connect(function()
+	local now = os.clock()
+	frameCount += 1
+
+	-- FPS (updates every 0.5s)
+	if now - lastFpsClock >= 0.5 then
+		if State.FPSCounter then
+			local fps = math.floor(frameCount / (now - lastFpsClock) + 0.5)
+			HUD.FPS.Label.Text = "FPS: " .. tostring(fps)
+		end
+		frameCount = 0
+		lastFpsClock = now
+	end
+
+	-- CPS (1s rolling window)
+	if State.CPSCounter then
+		while #clickTimes > 0 and (now - clickTimes[1]) > 1 do
+			table.remove(clickTimes, 1)
+		end
+		HUD.CPS.Label.Text = "CPS: " .. tostring(#clickTimes)
+	end
+
+	-- Throttled HUD Stats (updates every 0.15s)
+	if now - lastHudTick >= 0.15 then
+		lastHudTick = now
+
+		if State.PingCounter then
+			local ok, ping = pcall(function()
+				return math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5)
+			end)
+			HUD.Ping.Label.Text = "Ping: " .. tostring(ok and ping or 0) .. " ms"
+		end
+
+		if State.Speedometer or State.Coordinates then
+			local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if root then
+				if State.Speedometer then
+					local spd = math.floor(root.AssemblyLinearVelocity.Magnitude * 10 + 0.5) / 10
+					HUD.Speed.Label.Text = string.format("Speed: %.1f s/s", spd)
+				end
+				if State.Coordinates then
+					local p = root.Position
+					HUD.Coords.Label.Text = string.format("XYZ: %d, %d, %d", math.floor(p.X), math.floor(p.Y), math.floor(p.Z))
+				end
+			end
+		end
+
+		if State.SessionTimer then
+			local elapsed = math.floor(now - sessionStart)
+			HUD.Timer.Label.Text = string.format("Time: %02d:%02d", math.floor(elapsed / 60), elapsed % 60)
+		end
+
+		if State.ClockDisplay then
+			HUD.Clock.Label.Text = "Clock: " .. os.date("%H:%M")
+		end
+	end
+
+	-- Maintain FOV setting
+	if workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView ~= State.FOV then
+		workspace.CurrentCamera.FieldOfView = State.FOV
+	end
+end)
